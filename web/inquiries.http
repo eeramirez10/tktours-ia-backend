@@ -1,0 +1,10 @@
+@baseUrl = http://localhost:3000/api
+
+### Get Inquiries (all)
+GET {{baseUrl}}/inquiries
+
+### Get Inquiries (with filters)
+GET {{baseUrl}}/inquiries?status=OPEN&programKey=LONDON_EP&q=londres
+
+### Get Inquiries (date range)
+GET {{baseUrl}}/inquiries?from=2026-01-01T00:00:00.000Z&to=2026-12-31T23:59:59.000Z

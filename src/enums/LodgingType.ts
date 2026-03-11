@@ -1,0 +1,6 @@
+export enum LodgingType {
+  RESIDENCE = "RESIDENCE",
+  HOMESTAY = "HOMESTAY",
+  DAY_CAMP = "DAY_CAMP",
+  UNDECIDED = "UNDECIDED",
+}

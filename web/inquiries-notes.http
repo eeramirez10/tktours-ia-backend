@@ -1,0 +1,10 @@
+@baseUrl = http://localhost:3000/api
+@inquiryId = REPLACE_WITH_INQUIRY_ID
+
+### Update Inquiry Notes
+POST {{baseUrl}}/inquiries/{{inquiryId}}/notes
+Content-Type: application/json
+
+{
+  "notes": "Cliente interesado en salida de julio, pide seguimiento por la tarde."
+}

@@ -1,0 +1,257 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ConversationStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum ConversationStage {
+  INTRO
+  QUALIFY_AGE
+  QUALIFY_DESTINATION
+  QUALIFY_WEEKS
+  QUALIFY_DATES
+  QUALIFY_LODGING
+  QUALIFY_TRANSFER
+  CAPTURE_NAME
+  CAPTURE_EMAIL
+  CAPTURE_PHONE
+  SUMMARY_CLOSE
+}
+
+enum ProgramKey {
+  LONDON_EP
+  FLAP
+  SOL_LONDON
+  OTTAWA_CARLETON
+  UNDECIDED
+}
+
+enum Destination {
+  LONDON
+  OTTAWA
+  MONTREAL
+  QUEBEC
+  UNDECIDED
+}
+
+enum LodgingType {
+  RESIDENCE
+  HOMESTAY
+  DAY_CAMP
+  UNDECIDED
+}
+
+enum Currency {
+  GBP
+  CAD
+  NONE
+}
+
+enum InquiryStatus {
+  OPEN
+  QUALIFIED
+  QUOTED
+  PENDING_CONFIRMATION
+  READY_TO_CONTACT
+  CONTACTED
+  CLOSED
+}
+
+enum NotificationChannelType {
+  WHATSAPP
+  EMAIL
+}
+
+enum NotificationEventType {
+  NEW_INQUIRY
+  QUALIFIED_INQUIRY
+  QUOTE_GENERATED
+  READY_TO_CONTACT
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum MessageDirection {
+  IN
+  OUT
+}
+
+enum MessageProvider {
+  TWILIO
+}
+
+enum QuoteItemType {
+  PROGRAM
+  REGISTRATION_FEE
+  TRANSFER
+  DEPOSIT
+  EXTRA
+}
+
+model Contact {
+  id        String   @id @default(uuid()) @db.Uuid
+  waId      String   @unique
+  firstName String?
+  lastName  String?
+  email     String?
+  phone     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  inquiries Inquiry[]
+
+  @@map("contacts")
+}
+
+model Conversation {
+  id            String             @id @default(uuid()) @db.Uuid
+  waId          String
+  status        ConversationStatus @default(ACTIVE)
+  stage         ConversationStage  @default(INTRO)
+  context       Json?
+  lastMessageAt DateTime           @default(now())
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  messages  Message[]
+  inquiries Inquiry[]
+
+  @@index([waId])
+  @@index([waId, status])
+  @@map("conversations")
+}
+
+model Message {
+  id                String           @id @default(uuid()) @db.Uuid
+  conversationId    String           @db.Uuid
+  direction         MessageDirection
+  text              String
+  provider          MessageProvider
+  providerMessageId String?
+  createdAt         DateTime         @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+model Inquiry {
+  id              String       @id @default(uuid()) @db.Uuid
+  conversationId  String       @db.Uuid
+  contactId       String?      @db.Uuid
+  waId            String
+  programKey      ProgramKey   @default(UNDECIDED)
+  destination     Destination  @default(UNDECIDED)
+  studentAge      Int?
+  weeks           Int?
+  datesText       String?
+  lodgingType     LodgingType  @default(UNDECIDED)
+  airportTransfer Boolean?
+  currency        Currency     @default(NONE)
+  status          InquiryStatus @default(OPEN)
+  notes           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  contact      Contact?     @relation(fields: [contactId], references: [id])
+  quote        Quote?
+  notificationEvents NotificationEvent[]
+
+  @@index([conversationId])
+  @@index([waId])
+  @@index([status])
+  @@map("inquiries")
+}
+
+model Quote {
+  id            String   @id @default(uuid()) @db.Uuid
+  inquiryId     String   @unique @db.Uuid
+  currency      Currency
+  subtotal      Decimal  @db.Decimal(12, 2)
+  feesTotal     Decimal  @db.Decimal(12, 2)
+  total         Decimal  @db.Decimal(12, 2)
+  pricingSource String
+  breakdown     Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  inquiry   Inquiry     @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  quoteItems QuoteItem[]
+  notificationEvents NotificationEvent[]
+
+  @@map("quotes")
+}
+
+model QuoteItem {
+  id        String       @id @default(uuid()) @db.Uuid
+  quoteId   String       @db.Uuid
+  type      QuoteItemType
+  label     String
+  amount    Decimal      @db.Decimal(12, 2)
+  meta      Json?
+  createdAt DateTime     @default(now())
+
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@index([quoteId])
+  @@map("quoteItems")
+}
+
+model PriceTable {
+  id            String    @id @default(uuid()) @db.Uuid
+  programKey    ProgramKey
+  currency      Currency
+  data          Json
+  effectiveFrom DateTime
+  sourceName    String
+  createdAt     DateTime  @default(now())
+
+  @@index([programKey, effectiveFrom])
+  @@map("priceTables")
+}
+
+model NotificationChannel {
+  id        String                  @id @default(uuid()) @db.Uuid
+  name      String
+  type      NotificationChannelType
+  target    String
+  isEnabled Boolean                 @default(true)
+  createdAt DateTime                @default(now())
+
+  @@map("notificationChannels")
+}
+
+model NotificationEvent {
+  id                String               @id @default(uuid()) @db.Uuid
+  eventType         NotificationEventType
+  inquiryId         String               @db.Uuid
+  quoteId           String?              @db.Uuid
+  payload           Json
+  status            NotificationStatus   @default(PENDING)
+  attempts          Int                  @default(0)
+  lastError         String?
+  providerMessageId String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  inquiry Inquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  quote   Quote?  @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+
+  @@unique([eventType, inquiryId])
+  @@index([status])
+  @@map("notificationEvents")
+}

@@ -1,0 +1,4 @@
+@baseUrl = http://localhost:3000/api
+
+### Get Pricing Tables (all)
+GET {{baseUrl}}/pricing

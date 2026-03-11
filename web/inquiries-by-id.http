@@ -1,0 +1,5 @@
+@baseUrl = http://localhost:3000/api
+@inquiryId = REPLACE_WITH_INQUIRY_ID
+
+### Get Inquiry Detail
+GET {{baseUrl}}/inquiries/{{inquiryId}}

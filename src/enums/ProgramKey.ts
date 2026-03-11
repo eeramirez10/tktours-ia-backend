@@ -1,0 +1,7 @@
+export enum ProgramKey {
+  LONDON_EP = "LONDON_EP",
+  FLAP = "FLAP",
+  SOL_LONDON = "SOL_LONDON",
+  OTTAWA_CARLETON = "OTTAWA_CARLETON",
+  UNDECIDED = "UNDECIDED",
+}

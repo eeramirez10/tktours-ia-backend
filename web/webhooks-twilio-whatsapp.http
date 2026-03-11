@@ -1,0 +1,18 @@
+@baseUrl = http://localhost:3000
+@waId = whatsapp:+5215512345678
+
+### Twilio WhatsApp Webhook (JSON)
+POST {{baseUrl}}/webhooks/twilio/whatsapp
+Content-Type: application/json
+
+{
+  "From": "{{waId}}",
+  "Body": "Hola, quiero info para Londres 3 semanas",
+  "MessageSid": "SM_TEST_001"
+}
+
+### Twilio WhatsApp Webhook (x-www-form-urlencoded)
+POST {{baseUrl}}/webhooks/twilio/whatsapp
+Content-Type: application/x-www-form-urlencoded
+
+From={{waId}}&Body=Hola%20quiero%20costos%20para%20FLAP%204%20semanas&MessageSid=SM_TEST_002
