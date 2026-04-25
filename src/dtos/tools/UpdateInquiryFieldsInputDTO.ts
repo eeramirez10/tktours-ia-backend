@@ -35,6 +35,14 @@ const inquiryStatusSchema = z.enum([
   "CLOSED",
 ]);
 
+const accommodationPreferenceSchema = z.enum([
+  "CAMPUS",
+  "HOST_FAMILY",
+  "UNDECIDED",
+]);
+
+const budgetCurrencySchema = z.enum(["MXN", "USD", "CAD", "GBP", "NONE"]);
+
 export const InquiryFieldsSchema = z
   .object({
     programKey: programKeySchema.optional(),
@@ -49,6 +57,12 @@ export const InquiryFieldsSchema = z
     notes: z.string().optional(),
     package: z.enum(["EXPLORER", "ADVENTURER", "DISCOVERER"]).optional(),
     city: z.enum(["MONTREAL", "QUEBEC"]).optional(),
+    residenceCityCountry: z.string().min(2).max(160).optional(),
+    interestType: z.string().min(2).max(160).optional(),
+    accommodationPreference: accommodationPreferenceSchema.optional(),
+    budgetAmount: z.number().positive().max(100000000).optional(),
+    budgetCurrency: budgetCurrencySchema.optional(),
+    usPreferredCities: z.array(z.string().min(2).max(80)).max(10).optional(),
   })
   .strict()
   .refine((fields) => Object.keys(fields).length > 0, {

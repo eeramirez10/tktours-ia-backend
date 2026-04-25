@@ -1,4 +1,3 @@
-import { InquiryStatus } from "@prisma/client";
 import { ZodError } from "zod";
 import { CloseInquiryInputSchema } from "../dtos/tools/CloseInquiryInputDTO";
 import { CreateOrGetOpenInquiryInputSchema } from "../dtos/tools/CreateOrGetOpenInquiryInputDTO";
@@ -133,7 +132,9 @@ export class AssistantToolRouterService {
     args: Record<string, unknown>,
     state: ToolExecutionState,
   ): Promise<ToolExecutionResponse> {
-    const input = GetContactByWaIdInputSchema.parse(args);
+    const input = GetContactByWaIdInputSchema.parse(
+      this.normalizeGetContactByWaIdArgs(args, state),
+    );
     const result = await this.contactService.getByWaId(input.waId);
 
     return {
@@ -185,7 +186,9 @@ export class AssistantToolRouterService {
     args: Record<string, unknown>,
     state: ToolExecutionState,
   ): Promise<ToolExecutionResponse> {
-    const input = GetActiveConversationInputSchema.parse(args);
+    const input = GetActiveConversationInputSchema.parse(
+      this.normalizeGetActiveConversationArgs(args, state),
+    );
     const conversation = await this.conversationService.getOrCreateActive(input.waId);
 
     const nextState: ToolExecutionState = {
@@ -215,7 +218,9 @@ export class AssistantToolRouterService {
     args: Record<string, unknown>,
     state: ToolExecutionState,
   ): Promise<ToolExecutionResponse> {
-    const input = UpdateConversationStageInputSchema.parse(args);
+    const input = UpdateConversationStageInputSchema.parse(
+      this.normalizeUpdateConversationStageArgs(args, state),
+    );
 
     const updated = await this.conversationService.updateStage(
       input.conversationId,
@@ -237,7 +242,9 @@ export class AssistantToolRouterService {
     args: Record<string, unknown>,
     state: ToolExecutionState,
   ): Promise<ToolExecutionResponse> {
-    const input = CreateOrGetOpenInquiryInputSchema.parse(args);
+    const input = CreateOrGetOpenInquiryInputSchema.parse(
+      this.normalizeCreateOrGetOpenInquiryArgs(args, state),
+    );
 
     const result = await this.inquiryService.createOrGetOpenByConversation(
       input.conversationId,
@@ -281,7 +288,59 @@ export class AssistantToolRouterService {
       nextState = { ...state, inquiryId: createResult.inquiry.id };
     }
 
-    const input = UpdateInquiryFieldsInputSchema.parse(normalizedArgs);
+    const fields =
+      typeof normalizedArgs.fields === "object" && normalizedArgs.fields !== null
+        ? (normalizedArgs.fields as Record<string, unknown>)
+        : {};
+
+    if (Object.keys(fields).length === 0) {
+      return {
+        ok: true,
+        toolName: "updateInquiryFields",
+        result: {
+          skipped: true,
+          reason: "NO_VALID_FIELDS",
+        },
+        state: nextState,
+      };
+    }
+
+    let parsed = UpdateInquiryFieldsInputSchema.safeParse(normalizedArgs);
+    if (!parsed.success) {
+      const sanitizedFields = this.sanitizeInquiryFields(fields);
+      if (Object.keys(sanitizedFields).length === 0) {
+        return {
+          ok: true,
+          toolName: "updateInquiryFields",
+          result: {
+            skipped: true,
+            reason: "INVALID_FIELDS_AFTER_SANITIZE",
+            issues: parsed.error.issues,
+          },
+          state: nextState,
+        };
+      }
+
+      parsed = UpdateInquiryFieldsInputSchema.safeParse({
+        ...normalizedArgs,
+        fields: sanitizedFields,
+      });
+
+      if (!parsed.success) {
+        return {
+          ok: true,
+          toolName: "updateInquiryFields",
+          result: {
+            skipped: true,
+            reason: "INVALID_FIELDS_AFTER_RETRY",
+            issues: parsed.error.issues,
+          },
+          state: nextState,
+        };
+      }
+    }
+
+    const input = parsed.data;
 
     const result = await this.inquiryService.updateFields({
       inquiryId: input.inquiryId,
@@ -390,9 +449,7 @@ export class AssistantToolRouterService {
 
     const result = await this.inquiryService.closeOrReadyToContact(
       input.inquiryId,
-      input.status === "READY_TO_CONTACT"
-        ? InquiryStatus.READY_TO_CONTACT
-        : InquiryStatus.CLOSED,
+      input.status === "READY_TO_CONTACT" ? "READY_TO_CONTACT" : "CLOSED",
     );
 
     return {
@@ -419,13 +476,26 @@ export class AssistantToolRouterService {
       const fieldAliases: Record<string, string> = {
         destino: "destination",
         ciudad: "city",
+        ciudad_pais_residencia: "residenceCityCountry",
+        ciudadPaisResidencia: "residenceCityCountry",
+        residencia: "residenceCityCountry",
         programa: "programKey",
         edad: "studentAge",
         semanas: "weeks",
         fechas: "datesText",
+        fechasAproximadas: "datesText",
+        tipoCurso: "interestType",
+        tipoInteres: "interestType",
+        interes: "interestType",
         alojamiento: "lodgingType",
+        preferenciaAlojamiento: "accommodationPreference",
         traslado: "airportTransfer",
         paquete: "package",
+        presupuesto: "budgetAmount",
+        monedaPresupuesto: "budgetCurrency",
+        ciudadesUsa: "usPreferredCities",
+        ciudadesEEUU: "usPreferredCities",
+        ciudadesInteresUsa: "usPreferredCities",
       };
       const allowedFields = new Set([
         "programKey",
@@ -440,6 +510,12 @@ export class AssistantToolRouterService {
         "notes",
         "package",
         "city",
+        "residenceCityCountry",
+        "interestType",
+        "accommodationPreference",
+        "budgetAmount",
+        "budgetCurrency",
+        "usPreferredCities",
       ]);
       const fields: Record<string, unknown> = {};
       for (const [key, rawValue] of Object.entries(inputFields)) {
@@ -457,6 +533,8 @@ export class AssistantToolRouterService {
         "status",
         "package",
         "city",
+        "accommodationPreference",
+        "budgetCurrency",
       ] as const;
 
       for (const key of uppercaseFields) {
@@ -490,21 +568,178 @@ export class AssistantToolRouterService {
         }
       }
 
+      if (typeof fields.accommodationPreference === "string") {
+        const normalized = fields.accommodationPreference.trim().toLowerCase();
+        if (["campus", "residencia", "camp"].includes(normalized)) {
+          fields.accommodationPreference = "CAMPUS";
+        } else if (
+          ["host_family", "familia", "familia anfitriona", "homestay"].includes(
+            normalized,
+          )
+        ) {
+          fields.accommodationPreference = "HOST_FAMILY";
+        } else if (normalized === "undecided") {
+          fields.accommodationPreference = "UNDECIDED";
+        }
+      }
+
+      if (typeof fields.budgetAmount === "string") {
+        const budgetText = fields.budgetAmount;
+        const raw = budgetText.replace(/[^0-9.]/g, "");
+        const parsedBudget = Number.parseFloat(raw);
+        if (!Number.isNaN(parsedBudget)) {
+          fields.budgetAmount = parsedBudget;
+        }
+        if (
+          typeof fields.budgetCurrency !== "string" &&
+          budgetText.includes("$")
+        ) {
+          fields.budgetCurrency = "MXN";
+        }
+      }
+
+      if (typeof fields.budgetCurrency === "string") {
+        const currencyText = fields.budgetCurrency.trim().toLowerCase();
+        if (["mxn", "peso", "pesos", "mexico", "mexicano"].includes(currencyText)) {
+          fields.budgetCurrency = "MXN";
+        } else if (
+          ["usd", "dolar", "dolares", "dólar", "dólares"].includes(currencyText)
+        ) {
+          fields.budgetCurrency = "USD";
+        } else if (
+          ["cad", "canadian", "canada", "dolar canadiense"].includes(currencyText)
+        ) {
+          fields.budgetCurrency = "CAD";
+        } else if (
+          ["gbp", "libra", "libras", "libras esterlinas"].includes(currencyText)
+        ) {
+          fields.budgetCurrency = "GBP";
+        } else if (currencyText === "none") {
+          fields.budgetCurrency = "NONE";
+        }
+      }
+
+      if (typeof fields.usPreferredCities === "string") {
+        const cities = fields.usPreferredCities
+          .split(/[;,]/)
+          .map((value) => value.trim())
+          .filter(Boolean);
+        fields.usPreferredCities = cities;
+      }
+
+      if (
+        Array.isArray(fields.usPreferredCities) &&
+        fields.usPreferredCities.every((item) => typeof item !== "string")
+      ) {
+        delete fields.usPreferredCities;
+      }
+
       return fields;
     };
 
     if (typeof args.fields === "object" && args.fields !== null) {
       return {
-        inquiryId: args.inquiryId ?? state.inquiryId,
+        inquiryId: state.inquiryId ?? args.inquiryId ?? args.inquiry_id,
         fields: normalizeFields(args.fields),
       };
     }
 
     const { inquiryId, ...fields } = args;
     return {
-      inquiryId: inquiryId ?? state.inquiryId,
+      inquiryId: state.inquiryId ?? inquiryId ?? args.inquiry_id,
       fields: normalizeFields(fields),
     };
+  }
+
+  private sanitizeInquiryFields(
+    fields: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const sanitized: Record<string, unknown> = {};
+
+    const enumSet = {
+      programKey: new Set(["LONDON_EP", "FLAP", "SOL_LONDON", "OTTAWA_CARLETON", "UNDECIDED"]),
+      destination: new Set(["LONDON", "OTTAWA", "MONTREAL", "QUEBEC", "UNDECIDED"]),
+      lodgingType: new Set(["RESIDENCE", "HOMESTAY", "DAY_CAMP", "UNDECIDED"]),
+      currency: new Set(["GBP", "CAD", "NONE"]),
+      status: new Set([
+        "OPEN",
+        "QUALIFIED",
+        "QUOTED",
+        "PENDING_CONFIRMATION",
+        "READY_TO_CONTACT",
+        "CONTACTED",
+        "CLOSED",
+      ]),
+      package: new Set(["EXPLORER", "ADVENTURER", "DISCOVERER"]),
+      city: new Set(["MONTREAL", "QUEBEC"]),
+      accommodationPreference: new Set(["CAMPUS", "HOST_FAMILY", "UNDECIDED"]),
+      budgetCurrency: new Set(["MXN", "USD", "CAD", "GBP", "NONE"]),
+    } as const;
+
+    const copyIfEnum = (
+      key: keyof typeof enumSet,
+      value: unknown,
+    ): void => {
+      if (typeof value !== "string") {
+        return;
+      }
+      const normalized = value.trim().toUpperCase();
+      if (enumSet[key].has(normalized)) {
+        sanitized[key] = normalized;
+      }
+    };
+
+    copyIfEnum("programKey", fields.programKey);
+    copyIfEnum("destination", fields.destination);
+    copyIfEnum("lodgingType", fields.lodgingType);
+    copyIfEnum("currency", fields.currency);
+    copyIfEnum("status", fields.status);
+    copyIfEnum("package", fields.package);
+    copyIfEnum("city", fields.city);
+    copyIfEnum("accommodationPreference", fields.accommodationPreference);
+    copyIfEnum("budgetCurrency", fields.budgetCurrency);
+
+    if (typeof fields.studentAge === "number" && Number.isInteger(fields.studentAge)) {
+      sanitized.studentAge = fields.studentAge;
+    }
+    if (typeof fields.weeks === "number" && Number.isInteger(fields.weeks)) {
+      sanitized.weeks = fields.weeks;
+    }
+    if (typeof fields.airportTransfer === "boolean") {
+      sanitized.airportTransfer = fields.airportTransfer;
+    }
+    if (typeof fields.budgetAmount === "number" && Number.isFinite(fields.budgetAmount)) {
+      sanitized.budgetAmount = fields.budgetAmount;
+    }
+
+    const copyStringField = (key: string, minLength = 1): void => {
+      const value = fields[key];
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (trimmed.length >= minLength) {
+          sanitized[key] = trimmed;
+        }
+      }
+    };
+
+    copyStringField("datesText", 1);
+    copyStringField("notes", 1);
+    copyStringField("residenceCityCountry", 2);
+    copyStringField("interestType", 2);
+
+    if (
+      Array.isArray(fields.usPreferredCities) &&
+      fields.usPreferredCities.every((item) => typeof item === "string")
+    ) {
+      const cities = fields.usPreferredCities
+        .map((item) => item.trim())
+        .filter((item) => item.length >= 2);
+      if (cities.length > 0) {
+        sanitized.usPreferredCities = cities;
+      }
+    }
+
+    return sanitized;
   }
 
   private normalizeUpsertContactArgs(
@@ -544,13 +779,13 @@ export class AssistantToolRouterService {
         typeof args.status === "string" ? args.status.toUpperCase() : args.status;
 
       return {
-        inquiryId: args.inquiryId ?? state.inquiryId,
+        inquiryId: args.inquiryId ?? args.inquiry_id ?? state.inquiryId,
         status: normalizedStatus,
       };
     }
 
     return {
-      inquiryId: args.inquiryId ?? state.inquiryId,
+      inquiryId: args.inquiryId ?? args.inquiry_id ?? state.inquiryId,
     };
   }
 
@@ -583,7 +818,7 @@ export class AssistantToolRouterService {
     ]);
 
     const normalized: Record<string, unknown> = {
-      inquiryId: args.inquiryId ?? state.inquiryId,
+      inquiryId: args.inquiryId ?? args.inquiry_id ?? state.inquiryId,
     };
 
     for (const [key, value] of Object.entries(args)) {
@@ -630,6 +865,54 @@ export class AssistantToolRouterService {
     }
 
     return normalized;
+  }
+
+  private normalizeGetContactByWaIdArgs(
+    args: Record<string, unknown>,
+    state: ToolExecutionState,
+  ): Record<string, unknown> {
+    return {
+      waId: args.waId ?? args.wa_id ?? state.waId,
+    };
+  }
+
+  private normalizeGetActiveConversationArgs(
+    args: Record<string, unknown>,
+    state: ToolExecutionState,
+  ): Record<string, unknown> {
+    return {
+      waId: args.waId ?? args.wa_id ?? state.waId,
+    };
+  }
+
+  private normalizeUpdateConversationStageArgs(
+    args: Record<string, unknown>,
+    state: ToolExecutionState,
+  ): Record<string, unknown> {
+    const rawStage = args.stage ?? args.nextStage ?? args.next_stage;
+    const normalizedStage =
+      typeof rawStage === "string" ? rawStage.trim().toUpperCase() : rawStage;
+
+    return {
+      conversationId:
+        args.conversationId ?? args.conversation_id ?? state.conversationId,
+      stage: normalizedStage,
+    };
+  }
+
+  private normalizeCreateOrGetOpenInquiryArgs(
+    args: Record<string, unknown>,
+    state: ToolExecutionState,
+  ): Record<string, unknown> {
+    const conversationIdAlias =
+      args.conversationId ?? args.conversation_id ?? args.conversationID;
+
+    return {
+      conversationId:
+        typeof state.conversationId === "string" && state.conversationId.trim().length > 0
+          ? state.conversationId
+          : conversationIdAlias,
+    };
   }
 
   private extractPackageFromNotes(

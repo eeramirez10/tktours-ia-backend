@@ -52,6 +52,7 @@ export class TwilioWebhookController {
         conversation.id,
       );
       const previousStatus = existingInquiry?.status ?? InquiryStatus.OPEN;
+      const leadFlow = this.buildLeadFlow(existingInquiry, contactResult.contact ?? null);
 
       const recentMessages = await this.deps.conversationService.listRecentMessages(
         conversation.id,
@@ -64,7 +65,16 @@ export class TwilioWebhookController {
           companyName: "TKTours",
           waId,
           contactName: contactResult.contact?.firstName ?? null,
+          contact: contactResult.contact
+            ? {
+                firstName: contactResult.contact.firstName,
+                lastName: contactResult.contact.lastName,
+                email: contactResult.contact.email,
+                phone: contactResult.contact.phone,
+              }
+            : null,
           stage: conversation.stage,
+          leadFlow,
           inquiry: existingInquiry
             ? {
                 id: existingInquiry.id,
@@ -76,6 +86,12 @@ export class TwilioWebhookController {
                 lodgingType: existingInquiry.lodgingType,
                 airportTransfer: existingInquiry.airportTransfer,
                 currency: existingInquiry.currency,
+                residenceCityCountry: existingInquiry.residenceCityCountry,
+                interestType: existingInquiry.interestType,
+                accommodationPreference: existingInquiry.accommodationPreference,
+                budgetAmount: existingInquiry.budgetAmount?.toString() ?? null,
+                budgetCurrency: existingInquiry.budgetCurrency,
+                usPreferredCities: existingInquiry.usPreferredCities,
                 status: existingInquiry.status,
                 notes: existingInquiry.notes,
               }
@@ -104,14 +120,18 @@ export class TwilioWebhookController {
         ...fallbackContactFields,
       };
       const fallbackInquiryFields = this.extractInquiryFields(text);
-      const quoteIntent = this.isQuoteIntent(text);
 
       const shouldEnsureInquiry =
         Object.keys(assistantResponse.extractedFields).length > 0 ||
         Object.keys(fallbackInquiryFields).length > 0 ||
-        quoteIntent ||
         assistantResponse.toolCalls.some((toolCall) =>
-          ["createOrGetOpenInquiry", "updateInquiryFields", "generateQuote", "closeInquiry"].includes(
+          [
+            "createOrGetOpenInquiry",
+            "updateInquiryFields",
+            "getPriceInfo",
+            "generateQuote",
+            "closeInquiry",
+          ].includes(
             toolCall.name,
           ),
         );
@@ -178,27 +198,18 @@ export class TwilioWebhookController {
         }
       }
 
-      if (quoteIntent && state.inquiryId) {
-        const quoteToolResult = await this.deps.toolRouterService.executeTool(
-          "generateQuote",
-          { inquiryId: state.inquiryId },
-          state,
-        );
-        this.logToolFailure(quoteToolResult);
-
-        state = quoteToolResult.state;
-
-        const summary = this.extractQuoteSummaryFromToolResult(quoteToolResult.result);
-        if (summary) {
-          autoQuoteSummary = summary;
-        }
-      }
-
       let inquiry: Inquiry | null = null;
 
       if (state.inquiryId) {
         inquiry = await this.deps.inquiryService.refreshDerivedStatus(state.inquiryId);
       }
+
+      const freshContact = await this.deps.contactService.getByWaId(waId);
+      const effectiveInquiry = inquiry ?? existingInquiry;
+      const postLeadFlow = this.buildLeadFlow(
+        effectiveInquiry,
+        freshContact.contact ?? null,
+      );
 
       if (!existingInquiry && inquiry && inquiryCreated) {
         await this.deps.notificationService.emitEvent({
@@ -217,22 +228,29 @@ export class TwilioWebhookController {
       )
         ? assistantResponse.nextStage
         : conversation.stage;
+      const resolvedStage = this.resolveNextStage(
+        conversation.stage,
+        nextStage,
+        leadFlow.started,
+      );
 
-      await this.deps.conversationService.updateStage(conversation.id, nextStage);
+      await this.deps.conversationService.updateStage(conversation.id, resolvedStage);
 
       const replyText = autoQuoteSummary
         ? `${assistantResponse.replyText}\n${autoQuoteSummary}`.trim()
         : assistantResponse.replyText;
+      const guardedReplyText = this.resolveReplyTextForLeadFlow(
+        replyText,
+        postLeadFlow,
+      );
 
-      const outgoing = await this.deps.twilioMessagingService.send(waId, replyText);
+      const outgoing = await this.deps.twilioMessagingService.send(waId, guardedReplyText);
 
       await this.deps.conversationService.saveOutgoingMessage(
         conversation.id,
-        replyText,
+        guardedReplyText,
         outgoing.sid,
       );
-
-      const freshContact = await this.deps.contactService.getByWaId(waId);
 
       if (inquiry && (existingInquiry || inquiryCreated)) {
         await this.handleStatusNotifications(
@@ -436,6 +454,22 @@ export class TwilioWebhookController {
       fields.lodgingType = "DAY_CAMP";
     }
 
+    if (
+      lower.includes("campus") ||
+      lower.includes("en campus") ||
+      lower.includes("alojamiento en campus")
+    ) {
+      fields.accommodationPreference = "CAMPUS";
+    }
+
+    if (
+      lower.includes("familia anfitriona") ||
+      lower.includes("host family") ||
+      lower.includes("homestay")
+    ) {
+      fields.accommodationPreference = "HOST_FAMILY";
+    }
+
     const weeksMatch = text.match(/(\d{1,2})\s*(?:semanas|semana|weeks|week)/i);
     if (weeksMatch) {
       fields.weeks = Number.parseInt(weeksMatch[1], 10);
@@ -447,6 +481,57 @@ export class TwilioWebhookController {
       text.match(/\btiene\s*(\d{1,2})/i);
     if (ageMatch) {
       fields.studentAge = Number.parseInt(ageMatch[1], 10);
+    }
+
+    const datesMatch =
+      text.match(
+        /(?:fechas?(?:\s+aproximadas?)?(?:\s+en\s+que\s+te\s+gustaria\s+hacer\s+el\s+curso)?\s*[:\-]?\s*)(.+)$/i,
+      ) ??
+      text.match(/(?:del|de)\s+.+\s+(?:al|a)\s+.+/i);
+    if (datesMatch && typeof datesMatch[1] === "string") {
+      fields.datesText = datesMatch[1].trim();
+    }
+
+    const residenceMatch = text.match(
+      /(?:ciudad\s+y\s+pais\s+de\s+residencia|ciudad\s+y\s+pa[ií]s\s+de\s+residencia|residencia)\s*[:\-]?\s*(.+)$/i,
+    );
+    if (residenceMatch) {
+      fields.residenceCityCountry = residenceMatch[1].trim();
+    }
+
+    const interestMatch = text.match(
+      /(?:tipo\s+de\s+curso|tema\s+de\s+inter[eé]s|inter[eé]s)\s*[:\-]?\s*(.+)$/i,
+    );
+    if (interestMatch) {
+      fields.interestType = interestMatch[1].trim();
+    }
+
+    const budgetMatch = text.match(
+      /(?:presupuesto(?:\s+aproximado)?(?:\s+que\s+tienes\s+disponible)?)\s*[:\-]?\s*([$]?\s?[\d,]+(?:\.\d{1,2})?)/i,
+    );
+    if (budgetMatch) {
+      const raw = budgetMatch[1].replace(/[^0-9.]/g, "");
+      const budget = Number.parseFloat(raw);
+      if (!Number.isNaN(budget)) {
+        fields.budgetAmount = budget;
+      }
+
+      if (budgetMatch[1].includes("$")) {
+        fields.budgetCurrency = "MXN";
+      }
+    }
+
+    const usCitiesMatch = text.match(
+      /(?:alguna\s+ciudad\s+en\s+ee\.?\s?uu\.?\s+que\s+te\s+interese\s+especialmente|ciudades?\s+de\s+inter[eé]s\s+en\s+ee\.?\s?uu\.?)\s*[:\-]?\s*(.+)$/i,
+    );
+    if (usCitiesMatch) {
+      const cities = usCitiesMatch[1]
+        .split(/[;,]/)
+        .map((value) => value.trim())
+        .filter(Boolean);
+      if (cities.length > 0) {
+        fields.usPreferredCities = cities;
+      }
     }
 
     if (
@@ -463,12 +548,6 @@ export class TwilioWebhookController {
     }
 
     return fields;
-  }
-
-  private isQuoteIntent(text: string): boolean {
-    return /\b(precio|precios|costo|costos|cu[aá]nto|cotiz|quote|presupuesto)\b/i.test(
-      text,
-    );
   }
 
   private extractQuoteSummaryFromToolResult(result: unknown): string | null {
@@ -514,5 +593,125 @@ export class TwilioWebhookController {
       message: result.error?.message,
       details: result.error?.details,
     });
+  }
+
+  private buildLeadFlow(
+    inquiry: Inquiry | null,
+    contact:
+      | { firstName?: string | null; lastName?: string | null; email?: string | null; phone?: string | null }
+      | null,
+  ): {
+    started: boolean;
+    completedFields: string[];
+    missingFields: string[];
+    nextField: string | null;
+  } {
+    const checks: Array<{ key: string; ok: boolean }> = [
+      { key: "studentAge", ok: typeof inquiry?.studentAge === "number" },
+      { key: "residenceCityCountry", ok: Boolean(inquiry?.residenceCityCountry) },
+      { key: "datesText", ok: Boolean(inquiry?.datesText) || typeof inquiry?.weeks === "number" },
+      { key: "interestType", ok: Boolean(inquiry?.interestType) },
+      {
+        key: "accommodationPreference",
+        ok: Boolean(
+          inquiry?.accommodationPreference &&
+            inquiry.accommodationPreference !== "UNDECIDED",
+        ),
+      },
+      { key: "budgetAmount", ok: inquiry?.budgetAmount !== null && inquiry?.budgetAmount !== undefined },
+      { key: "budgetCurrency", ok: Boolean(inquiry?.budgetCurrency) },
+      {
+        key: "usPreferredCities",
+        ok:
+          Array.isArray(inquiry?.usPreferredCities) &&
+          inquiry.usPreferredCities.length > 0,
+      },
+      { key: "firstName", ok: Boolean(contact?.firstName) },
+      { key: "lastName", ok: Boolean(contact?.lastName) },
+      { key: "email", ok: Boolean(contact?.email) },
+      { key: "phone", ok: Boolean(contact?.phone) },
+    ];
+
+    const completedFields = checks.filter((item) => item.ok).map((item) => item.key);
+    const missingFields = checks.filter((item) => !item.ok).map((item) => item.key);
+
+    return {
+      started: completedFields.length > 0,
+      completedFields,
+      missingFields,
+      nextField: missingFields.length > 0 ? missingFields[0] : null,
+    };
+  }
+
+  private resolveNextStage(
+    currentStage: ConversationStage,
+    nextStage: ConversationStage,
+    leadStarted: boolean,
+  ): ConversationStage {
+    if (leadStarted && currentStage !== ConversationStage.INTRO && nextStage === ConversationStage.INTRO) {
+      return currentStage;
+    }
+
+    return nextStage;
+  }
+
+  private resolveReplyTextForLeadFlow(
+    replyText: string,
+    leadFlow: {
+      started: boolean;
+      completedFields: string[];
+      missingFields: string[];
+      nextField: string | null;
+    },
+  ): string {
+    if (!leadFlow.started || !leadFlow.nextField) {
+      return replyText;
+    }
+
+    if (!this.looksLikeLeadResetReply(replyText)) {
+      return replyText;
+    }
+
+    return `Perfecto, para continuar con tu registro: ${this.nextLeadQuestion(
+      leadFlow.nextField,
+    )}`;
+  }
+
+  private looksLikeLeadResetReply(replyText: string): boolean {
+    return (
+      /(bienvenido a tktours|gracias por comunicarte con .*tktours)/i.test(replyText) ||
+      /(te gustaria conocer nuestros paquetes|registremos tu perfil)/i.test(replyText) ||
+      /enviarte mas opciones/i.test(replyText)
+    );
+  }
+
+  private nextLeadQuestion(field: string): string {
+    switch (field) {
+      case "studentAge":
+        return "¿cual es la edad del participante?";
+      case "residenceCityCountry":
+        return "¿en que ciudad y pais reside el participante?";
+      case "datesText":
+        return "¿que fechas aproximadas te interesan para el curso?";
+      case "interestType":
+        return "¿que tipo de curso o tema le interesa?";
+      case "accommodationPreference":
+        return "¿prefieres alojamiento en campus o con familia anfitriona?";
+      case "budgetAmount":
+      case "budgetCurrency":
+        return "¿cual es tu presupuesto aproximado disponible?";
+      case "usPreferredCities":
+        return "¿hay alguna ciudad de EE. UU. que te interese especialmente?";
+      case "firstName":
+        return "¿me compartes tu nombre?";
+      case "lastName":
+        return "¿me compartes tu apellido?";
+      case "email":
+        return "¿a que correo te envio las opciones?";
+      case "phone":
+        return "¿me compartes tu telefono de contacto?";
+      default:
+        return "¿me compartes el siguiente dato para continuar?";
+    }
   }
 }

@@ -8,12 +8,12 @@ export type UpsertQuoteInput = {
   feesTotal: number;
   total: number;
   pricingSource: string;
-  breakdown: Prisma.JsonValue;
+  breakdown: Prisma.InputJsonValue | null;
   items: Array<{
     type: "PROGRAM" | "REGISTRATION_FEE" | "TRANSFER" | "DEPOSIT" | "EXTRA";
     label: string;
     amount: number;
-    meta?: Prisma.JsonValue;
+    meta?: Prisma.InputJsonValue | null;
   }>;
 };
 
@@ -33,7 +33,7 @@ export class QuoteRepository {
           feesTotal: input.feesTotal,
           total: input.total,
           pricingSource: input.pricingSource,
-          breakdown: input.breakdown,
+          breakdown: input.breakdown ?? Prisma.JsonNull,
         },
         update: {
           currency: input.currency,
@@ -41,7 +41,7 @@ export class QuoteRepository {
           feesTotal: input.feesTotal,
           total: input.total,
           pricingSource: input.pricingSource,
-          breakdown: input.breakdown,
+          breakdown: input.breakdown ?? Prisma.JsonNull,
         },
       });
 
@@ -55,7 +55,7 @@ export class QuoteRepository {
           type: item.type,
           label: item.label,
           amount: item.amount,
-          meta: item.meta,
+          meta: item.meta ?? Prisma.JsonNull,
         })),
       });
 

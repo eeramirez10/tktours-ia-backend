@@ -20,6 +20,9 @@ export class AssistantClient {
 
     const completedRun = await this.client.beta.threads.runs.createAndPoll(thread.id, {
       assistant_id: params.assistantId,
+      // We execute tools in our backend (ToolRouter) from assistant JSON output.
+      // Disable native Assistant tool-calling lifecycle to avoid `requires_action`.
+      tool_choice: "none",
     });
 
     if (completedRun.status !== "completed") {

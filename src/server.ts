@@ -4,6 +4,7 @@ import pino from "pino";
 import pinoHttp from "pino-http";
 import { env } from "./config/env";
 import { InquiryAdminController } from "./controllers/InquiryAdminController";
+import { ConversationAdminController } from "./controllers/ConversationAdminController";
 import { PricingAdminController } from "./controllers/PricingAdminController";
 import { TwilioWebhookController } from "./controllers/TwilioWebhookController";
 import { AssistantOrchestratorService } from "./services/AssistantOrchestratorService";
@@ -16,6 +17,7 @@ import { TwilioMessagingService } from "./services/TwilioMessagingService";
 import { createAdminRoutes } from "./routes/admin.routes";
 import { createPricingRoutes } from "./routes/pricing.routes";
 import { createTwilioRoutes } from "./routes/twilio.routes";
+import cors from 'cors'
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? "info" });
 const app = express();
@@ -25,6 +27,8 @@ app.use(
     logger,
   }),
 );
+
+app.use(cors())
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -64,6 +68,9 @@ const twilioWebhookController = new TwilioWebhookController({
 });
 
 const inquiryAdminController = new InquiryAdminController(inquiryService);
+const conversationAdminController = new ConversationAdminController(
+  conversationService,
+);
 const pricingAdminController = new PricingAdminController();
 
 app.get("/health", (_req, res) => {
@@ -71,7 +78,7 @@ app.get("/health", (_req, res) => {
 });
 
 app.use("/webhooks/twilio", createTwilioRoutes(twilioWebhookController));
-app.use("/api", createAdminRoutes(inquiryAdminController));
+app.use("/api", createAdminRoutes(inquiryAdminController, conversationAdminController));
 app.use("/api", createPricingRoutes(pricingAdminController));
 
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {

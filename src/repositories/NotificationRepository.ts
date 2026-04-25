@@ -18,7 +18,7 @@ export class NotificationRepository {
     eventType: NotificationEventType;
     inquiryId: string;
     quoteId?: string;
-    payload: Prisma.JsonValue;
+    payload: Prisma.InputJsonValue;
   }): Promise<NotificationEvent | null> {
     const existing = await prisma.notificationEvent.findUnique({
       where: {

@@ -1,6 +1,10 @@
 export type InquiryDetailResponseDTO = {
   id: string;
   waId: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
   status: string;
   programKey: string;
   destination: string;
@@ -10,6 +14,12 @@ export type InquiryDetailResponseDTO = {
   lodgingType: string;
   airportTransfer: boolean | null;
   currency: string;
+  residenceCityCountry: string | null;
+  interestType: string | null;
+  accommodationPreference: string | null;
+  budgetAmount: string | null;
+  budgetCurrency: string | null;
+  usPreferredCities: unknown;
   notes: string | null;
   quote: {
     id: string;

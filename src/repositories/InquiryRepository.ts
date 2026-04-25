@@ -1,4 +1,5 @@
 import {
+  Contact,
   Inquiry,
   InquiryStatus,
   Prisma,
@@ -15,7 +16,10 @@ export type InquiryFilters = {
   to?: Date;
 };
 
-export type InquiryWithQuote = Inquiry & { quote: Quote | null };
+export type InquiryWithRelations = Inquiry & {
+  quote: Quote | null;
+  contact: Contact | null;
+};
 
 export class InquiryRepository {
   async createOpen(params: {
@@ -34,7 +38,7 @@ export class InquiryRepository {
 
   async findOpenByConversationId(
     conversationId: string,
-  ): Promise<InquiryWithQuote | null> {
+  ): Promise<InquiryWithRelations | null> {
     return prisma.inquiry.findFirst({
       where: {
         conversationId,
@@ -51,6 +55,7 @@ export class InquiryRepository {
       },
       include: {
         quote: true,
+        contact: true,
       },
       orderBy: {
         updatedAt: "desc",
@@ -58,16 +63,17 @@ export class InquiryRepository {
     });
   }
 
-  async findById(id: string): Promise<InquiryWithQuote | null> {
+  async findById(id: string): Promise<InquiryWithRelations | null> {
     return prisma.inquiry.findUnique({
       where: { id },
       include: {
         quote: true,
+        contact: true,
       },
     });
   }
 
-  async list(filters: InquiryFilters): Promise<InquiryWithQuote[]> {
+  async list(filters: InquiryFilters): Promise<InquiryWithRelations[]> {
     const where: Prisma.InquiryWhereInput = {
       status: filters.status,
       programKey: filters.programKey,
@@ -81,6 +87,8 @@ export class InquiryRepository {
       where.OR = [
         { waId: { contains: filters.q, mode: "insensitive" } },
         { notes: { contains: filters.q, mode: "insensitive" } },
+        { residenceCityCountry: { contains: filters.q, mode: "insensitive" } },
+        { interestType: { contains: filters.q, mode: "insensitive" } },
       ];
     }
 
@@ -88,6 +96,7 @@ export class InquiryRepository {
       where,
       include: {
         quote: true,
+        contact: true,
       },
       orderBy: {
         updatedAt: "desc",

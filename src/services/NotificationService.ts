@@ -25,8 +25,14 @@ export class NotificationService {
       inquiryId: params.inquiry.id,
       status: params.inquiry.status,
       programKey: params.inquiry.programKey,
+      residenceCityCountry: params.inquiry.residenceCityCountry,
       weeks: params.inquiry.weeks,
       datesText: params.inquiry.datesText,
+      interestType: params.inquiry.interestType,
+      accommodationPreference: params.inquiry.accommodationPreference,
+      budgetAmount: params.inquiry.budgetAmount?.toString() ?? null,
+      budgetCurrency: params.inquiry.budgetCurrency,
+      usPreferredCities: params.inquiry.usPreferredCities,
       contactName: params.contactName,
       contactText: params.contactText,
       quoteTotal: params.quote?.total?.toString() ?? null,
@@ -101,11 +107,27 @@ export class NotificationService {
     const name = contactName || inquiry.waId;
     const weeks = inquiry.weeks ? `${inquiry.weeks} semanas` : "sin semanas";
     const dates = inquiry.datesText ?? "sin fechas";
+    const residence = inquiry.residenceCityCountry ?? "sin residencia";
+    const interest = inquiry.interestType ?? "sin interes";
+    const accommodation = inquiry.accommodationPreference ?? "sin alojamiento";
+    const budget =
+      inquiry.budgetAmount !== null
+        ? `${inquiry.budgetAmount.toString()} ${inquiry.budgetCurrency ?? ""}`.trim()
+        : "sin presupuesto";
+    const usCities =
+      Array.isArray(inquiry.usPreferredCities) && inquiry.usPreferredCities.length > 0
+        ? inquiry.usPreferredCities.join(", ")
+        : "sin ciudades";
 
     return [
       `TKTours - Nueva solicitud ${statusLabel}`,
       `Cliente: ${name}`,
       `Programa: ${inquiry.programKey} ${weeks} - ${dates}`,
+      `Residencia: ${residence}`,
+      `Interes: ${interest}`,
+      `Alojamiento: ${accommodation}`,
+      `Presupuesto: ${budget}`,
+      `Ciudades USA: ${usCities}`,
       `Contacto: ${contactText ?? "sin contacto"}`,
       `ID: ${inquiry.id}`,
     ].join("\n");

@@ -1,0 +1,27 @@
+{
+  "assistantId": "asst_boZhUR3KGNl6Hc1NstZza9uJ",
+  "assistantName": "TKTours WhatsApp Concierge",
+  "model": "gpt-4o",
+  "generatedAt": "2026-04-20T04:21:55.813Z",
+  "instructionsPath": "src/integrations/openai/assistant.instructions.md",
+  "instructionsHash": "fead206538842f7a42b73a8ca8644e2233f6480b4cc555a885f974562aae55ab",
+  "toolsHash": "db4b25823efdcb3ce3b51607a5268613fdb9b93f9158cfb5df7349e302381258",
+  "toolNames": [
+    "getContactByWaId",
+    "upsertContact",
+    "getActiveConversation",
+    "updateConversationStage",
+    "createOrGetOpenInquiry",
+    "updateInquiryFields",
+    "getPriceInfo",
+    "generateQuote",
+    "closeInquiry"
+  ],
+  "metadata": {
+    "app": "tktours-backend",
+    "assistant_key": "whatsapp_concierge",
+    "sync_hash": "4c31b62726263770ab14b87dde4968f0aa8dc9cf0d1db6c26d63bffab44a24dd",
+    "instructions_hash": "fead206538842f7a42b73a8ca8644e2233f6480b4cc555a885f974562aae55ab",
+    "tools_hash": "db4b25823efdcb3ce3b51607a5268613fdb9b93f9158cfb5df7349e302381258"
+  }
+}

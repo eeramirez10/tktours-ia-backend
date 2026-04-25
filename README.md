@@ -30,17 +30,35 @@ Copia `.env.example` a `.env` y completa:
 - `ADMIN_WHATSAPP_TO`
 - `OPENAI_API_KEY`
 - `OPENAI_ASSISTANT_ID`
+- `OPENAI_ASSISTANT_NAME` (opcional)
+- `OPENAI_ASSISTANT_MODEL` (opcional)
 - `ADMIN_EMAIL_TO` (opcional)
 
 ## Setup
 
 ```bash
-pnpm install
-pnpm prisma:generate
-pnpm prisma:migrate
-pnpm prisma:seed
-pnpm dev
+npm install
+npm run prisma:generate
+npm run prisma:migrate
+npm run prisma:seed
+npm run assistant:sync
+npm run dev
 ```
+
+## Sincronizar Assistant OpenAI
+
+Ejecuta:
+
+```bash
+npm run assistant:sync
+```
+
+Este comando:
+- Crea o actualiza el Assistant sin duplicarlo.
+- Sincroniza prompt desde `src/integrations/openai/assistant.instructions.md`.
+- Registra functions desde `src/integrations/openai/assistant.tools.ts`.
+- Guarda/actualiza `OPENAI_ASSISTANT_ID` en `.env`.
+- Genera registro local en `src/integrations/openai/assistant.sync.json`.
 
 ## Endpoints
 

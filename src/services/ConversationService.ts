@@ -76,4 +76,12 @@ export class ConversationService {
     const items = await this.messageRepository.listRecent(conversationId, limit);
     return items.reverse();
   }
+
+  async listForAdmin() {
+    return this.conversationRepository.listForAdmin();
+  }
+
+  async getForAdminById(conversationId: string) {
+    return this.conversationRepository.findForAdminById(conversationId);
+  }
 }

@@ -41,6 +41,33 @@ export class InquiryEntity {
     return inquiry.status !== InquiryStatus.CLOSED && hasContactInfo;
   }
 
+  static isLeadComplete(inquiry: Inquiry): boolean {
+    const hasAge = inquiry.studentAge !== null;
+    const hasResidence = Boolean(inquiry.residenceCityCountry);
+    const hasDates = Boolean(inquiry.datesText) || inquiry.weeks !== null;
+    const hasInterest = Boolean(inquiry.interestType);
+    const hasAccommodation = Boolean(
+      inquiry.accommodationPreference &&
+        inquiry.accommodationPreference !== "UNDECIDED",
+    );
+    const hasBudget = Boolean(
+      inquiry.budgetAmount !== null && inquiry.budgetCurrency,
+    );
+    const hasUsCities =
+      Array.isArray(inquiry.usPreferredCities) &&
+      inquiry.usPreferredCities.length > 0;
+
+    return (
+      hasAge &&
+      hasResidence &&
+      hasDates &&
+      hasInterest &&
+      hasAccommodation &&
+      hasBudget &&
+      hasUsCities
+    );
+  }
+
   static isQuoted(quote: Quote | null): boolean {
     return Boolean(quote);
   }

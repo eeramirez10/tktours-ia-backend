@@ -28,6 +28,12 @@ type UpdateFieldsInput = {
     package?: "EXPLORER" | "ADVENTURER" | "DISCOVERER";
     city?: "MONTREAL" | "QUEBEC";
     contactId?: string;
+    residenceCityCountry?: string;
+    interestType?: string;
+    accommodationPreference?: "CAMPUS" | "HOST_FAMILY" | "UNDECIDED";
+    budgetAmount?: number;
+    budgetCurrency?: "MXN" | "USD" | "CAD" | "GBP" | "NONE";
+    usPreferredCities?: string[];
   };
 };
 
@@ -94,17 +100,15 @@ export class InquiryService {
     const patch: Prisma.InquiryUpdateInput = {};
 
     if (input.fields.programKey) {
-      patch.programKey = input.fields.programKey as ProgramKey;
-      if (input.fields.programKey === ProgramKey.LONDON_EP || input.fields.programKey === "LONDON_EP") {
+      const programKey = input.fields.programKey as ProgramKey;
+      patch.programKey = programKey;
+      if (programKey === ProgramKey.LONDON_EP) {
         patch.currency = Currency.GBP;
       }
-      if (input.fields.programKey === ProgramKey.FLAP || input.fields.programKey === "FLAP") {
+      if (programKey === ProgramKey.FLAP) {
         patch.currency = Currency.CAD;
       }
-      if (
-        input.fields.programKey === ProgramKey.OTTAWA_CARLETON ||
-        input.fields.programKey === "OTTAWA_CARLETON"
-      ) {
+      if (programKey === ProgramKey.OTTAWA_CARLETON) {
         patch.currency = Currency.NONE;
       }
     }
@@ -158,7 +162,33 @@ export class InquiryService {
     }
 
     if (input.fields.contactId) {
-      patch.contactId = input.fields.contactId;
+      patch.contact = {
+        connect: { id: input.fields.contactId },
+      };
+    }
+
+    if (typeof input.fields.residenceCityCountry === "string") {
+      patch.residenceCityCountry = input.fields.residenceCityCountry.trim();
+    }
+
+    if (typeof input.fields.interestType === "string") {
+      patch.interestType = input.fields.interestType.trim();
+    }
+
+    if (input.fields.accommodationPreference) {
+      patch.accommodationPreference = input.fields.accommodationPreference;
+    }
+
+    if (typeof input.fields.budgetAmount === "number") {
+      patch.budgetAmount = new Prisma.Decimal(input.fields.budgetAmount);
+    }
+
+    if (input.fields.budgetCurrency) {
+      patch.budgetCurrency = input.fields.budgetCurrency;
+    }
+
+    if (Array.isArray(input.fields.usPreferredCities)) {
+      patch.usPreferredCities = input.fields.usPreferredCities;
     }
 
     const updated = await this.inquiryRepository.updateFields(input.inquiryId, patch);
@@ -176,6 +206,13 @@ export class InquiryService {
         lodgingType: updated.lodgingType,
         airportTransfer: updated.airportTransfer,
         currency: updated.currency,
+        residenceCityCountry: updated.residenceCityCountry,
+        interestType: updated.interestType,
+        accommodationPreference: updated.accommodationPreference,
+        budgetAmount: updated.budgetAmount?.toString() ?? null,
+        budgetCurrency: updated.budgetCurrency,
+        usPreferredCities:
+          Array.isArray(updated.usPreferredCities) ? updated.usPreferredCities : [],
         notes: updated.notes,
       },
     };
@@ -190,7 +227,7 @@ export class InquiryService {
 
   async closeOrReadyToContact(
     inquiryId: string,
-    status: InquiryStatus.READY_TO_CONTACT | InquiryStatus.CLOSED,
+    status: "READY_TO_CONTACT" | "CLOSED",
   ): Promise<{ inquiryId: string; status: InquiryStatus }> {
     const inquiry = await this.inquiryRepository.findById(inquiryId);
 
@@ -198,7 +235,7 @@ export class InquiryService {
       throw new ToolError("NOT_FOUND", "Inquiry not found", { inquiryId });
     }
 
-    if (status === InquiryStatus.READY_TO_CONTACT) {
+    if (status === "READY_TO_CONTACT") {
       const contact = inquiry.contactId
         ? await this.contactRepository.findById(inquiry.contactId)
         : await this.contactRepository.findByWaId(inquiry.waId);
@@ -223,8 +260,44 @@ export class InquiryService {
         );
       }
 
+      const hasAge = typeof inquiry.studentAge === "number";
+      const hasResidence = Boolean(inquiry.residenceCityCountry);
+      const hasDates = Boolean(inquiry.datesText) || typeof inquiry.weeks === "number";
+      const hasInterest = Boolean(inquiry.interestType);
+      const hasAccommodation = Boolean(
+        inquiry.accommodationPreference &&
+          inquiry.accommodationPreference !== "UNDECIDED",
+      );
+      const hasBudget = Boolean(
+        inquiry.budgetAmount !== null && inquiry.budgetCurrency,
+      );
+      const hasUsCities =
+        Array.isArray(inquiry.usPreferredCities) &&
+        inquiry.usPreferredCities.length > 0;
+
+      if (!InquiryEntity.isLeadComplete(inquiry)) {
+        throw new ToolError(
+          "MISSING_REQUIRED_FIELDS",
+          "Lead profile is incomplete for READY_TO_CONTACT",
+          {
+            inquiryId,
+            hasAge,
+            hasResidence,
+            hasDates,
+            hasInterest,
+            hasAccommodation,
+            hasBudget,
+            hasUsCities,
+          },
+        );
+      }
+
       if (!inquiry.contactId) {
-        await this.inquiryRepository.updateFields(inquiry.id, { contactId: contact.id });
+        await this.inquiryRepository.updateFields(inquiry.id, {
+          contact: {
+            connect: { id: contact.id },
+          },
+        });
       }
     }
 
